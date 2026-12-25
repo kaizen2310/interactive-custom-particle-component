@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Wave Equation Text Matrix — v4 (Rain)</title>
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --panel: rgba(16, 16, 16, 0.92);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #e5e5e5;
+      --muted: #8c8c8c;
+      --accent: #ededed;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+    }
+
+    .hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .pill {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 5px 9px;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .pill strong {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .panel-toggle {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 20;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-family: inherit;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 6px 11px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .panel-toggle:hover {
+      background: rgba(34, 34, 34, 0.96);
+      border-color: rgba(255, 255, 255, 0.32);
+    }
+
+    .controls {
+      position: fixed;
+      top: 46px;
+      right: 12px;
+      width: 280px;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 60px);
+      overflow-y: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 12px;
+      z-index: 20;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .controls.hidden {
+      display: none;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .field label span.val {
+      color: var(--accent);
+    }
+
+    input[type="text"] {
+      width: 100%;
+      background: #141414;
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-family: inherit;
+      font-size: 12px;
+      padding: 6px 8px;
+      outline: none;
+    }
+
+    input[type="text"]:focus {
+      border-color: rgba(255, 255, 255, 0.42);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #d4d4d4;
+      cursor: pointer;
+      height: 16px;
+    }
+
+    .seg-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    button.ctrl-btn {
+      background: #171717;
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 11px;
+      padding: 6px 8px;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+
+    button.ctrl-btn:hover {
+      background: #242424;
+      border-color: rgba(255, 255, 255, 0.32);
+    }
+
+    button.ctrl-btn.active {
+      background: #ededed;
+      color: #0a0a0a;
+      border-color: #ededed;
+      font-weight: 600;
+    }
+
+    button.ctrl-btn.full {
+      grid-column: 1 / -1;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px;
+      color: #666;
+      letter-spacing: 0.04em;
+      pointer-events: none;
+      white-space: nowrap;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <div class="hud">
+    <div class="pill">ENGINE <strong>2D WAVE v4</strong></div>
+    <div class="pill">TICK <strong id="hudTick">60 Hz</strong></div>
+    <div class="pill">CELL <strong id="hudCell">4px / 2px</strong></div>
+    <div class="pill">ENERGY <strong id="hudEnergy">0</strong></div>
+    <div class="pill">STATE <strong id="hudState">RUN</strong></div>
+  </div>
+
+  <button id="togglePanel" class="panel-toggle" type="button">Controls</button>
+
+  <div id="controls" class="controls">
+    <div class="field">
+      <label for="textInput">Text</label>
+      <input id="textInput" type="text" value="shreeparth" maxlength="20" autocomplete="off" spellcheck="false" />
+    </div>
+
+    <div class="field">
+      <label for="pitchInput">Grid Pitch <span class="val" id="pitchVal">4px</span></label>
+      <input id="pitchInput" type="range" min="4" max="12" step="1" value="4" />
+    </div>
+
+    <div class="field">
+      <label for="dotInput">Dot Size <span class="val" id="dotVal">2px</span></label>
+      <input id="dotInput" type="range" min="2" max="10" step="0.5" value="2" />
+    </div>
+
+    <div class="field">
+      <label for="hzInput">Tick Rate <span class="val" id="hzVal">60 Hz</span></label>
+      <input id="hzInput" type="range" min="5" max="60" step="1" value="60" />
+    </div>
+
+    <div class="field">
+      <label for="dampInput">Wave Damping <span class="val" id="dampVal">0.90</span></label>
+      <input id="dampInput" type="range" min="0.80" max="0.99" step="0.01" value="0.90" />
+    </div>
+
+    <div class="field">
+      <label for="strengthInput">Impulse Strength <span class="val" id="strengthVal">1.00</span></label>
+      <input id="strengthInput" type="range" min="0.5" max="4.0" step="0.1" value="1.0" />
+    </div>
+
+    <div class="field">
+      <label for="brushInput">Impulse Radius <span class="val" id="brushVal">1</span></label>
+      <input id="brushInput" type="range" min="1" max="5" step="1" value="1" />
+    </div>
+
+    <div class="field">
+      <label for="threshInput">Dither Threshold <span class="val" id="threshVal">0.05</span></label>
+      <input id="threshInput" type="range" min="0.05" max="0.60" step="0.01" value="0.05" />
+    </div>
+
+    <div class="field">
+      <label for="twinkleInput">Ambient Twinkle <span class="val" id="twinkleVal">20</span></label>
+      <input id="twinkleInput" type="range" min="0" max="40" step="1" value="20" />
+    </div>
+
+    <div class="field">
+      <label>Dither Matrix</label>
+      <div class="seg-row">
+        <button id="ditherChecker" class="ctrl-btn" type="button">Checker 2×2</button>
+        <button id="ditherBayer" class="ctrl-btn active" type="button">Bayer 4×4</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Hover Pulse</label>
+      <div class="seg-row">
+        <button id="hoverOn" class="ctrl-btn" type="button">On</button>
+        <button id="hoverOff" class="ctrl-btn active" type="button">Move Only</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Letter Luminance</label>
+      <div class="seg-row">
+        <button id="lumOn" class="ctrl-btn active" type="button">On</button>
+        <button id="lumOff" class="ctrl-btn" type="button">Off</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="letterBrightInput">Letter Brightness <span class="val" id="letterBrightVal">148</span></label>
+      <input id="letterBrightInput" type="range" min="90" max="220" step="1" value="148" />
+    </div>
+
+    <div class="field">
+      <label for="glowInput">Glow Radius <span class="val" id="glowVal">84px</span></label>
+      <input id="glowInput" type="range" min="24" max="180" step="4" value="84" />
+    </div>
+
+    <div class="field">
+      <label>Background Pattern</label>
+      <div class="btn-row">
+        <button id="bgTopo" class="ctrl-btn active" type="button">Topographic</button>
+        <button id="bgRadial" class="ctrl-btn" type="button">Radial Halo</button>
+        <button id="bgDiag" class="ctrl-btn" type="button">Diagonal Flow</button>
+        <button id="bgUniform" class="ctrl-btn" type="button">Uniform</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Raindrops</label>
+      <div class="seg-row">
+        <button id="rainOn" class="ctrl-btn active" type="button">On</button>
+        <button id="rainOff" class="ctrl-btn" type="button">Off</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="rainRateInput">Drop Rate <span class="val" id="rainRateVal">0.9 /s</span></label>
+      <input id="rainRateInput" type="range" min="0.2" max="4.0" step="0.1" value="0.9" />
+    </div>
+
+    <div class="field">
+      <label for="rainStrInput">Drop Strength <span class="val" id="rainStrVal">0.55</span></label>
+      <input id="rainStrInput" type="range" min="0.20" max="1.50" step="0.05" value="0.55" />
+    </div>
+
+    <div class="btn-row">
+      <button id="btnPulse" class="ctrl-btn" type="button">Pulse Ring</button>
+      <button id="btnSweep" class="ctrl-btn" type="button">Wake Sweep</button>
+      <button id="btnPause" class="ctrl-btn" type="button">Pause</button>
+      <button id="btnStep" class="ctrl-btn" type="button">Step +1</button>
+      <button id="btnClear" class="ctrl-btn" type="button">Clear Wave</button>
+      <button id="btnReset" class="ctrl-btn" type="button">Reset</button>
+    </div>
+  </div>
+
+  <div class="hint">Hover or click for concentric rings — sweep fast for a Kelvin V-wake</div>
+
+  <script>
+    (function () {
+      const BG_COLOR = '#0a0a0a';
+      const BASE_DOT_COLOR = '#7b7b7b';  // RGB(123, 123, 123)
+      const WHITE_DOT_COLOR = '#ededed'; // RGB(237, 237, 237)
+
+      // Normalized ordered dither matrices in (0, 1)
+      const CHECKER_2X2 = [
+        [0.125, 0.625],
+        [0.625, 0.125]
+      ];
+
+      const BAYER_4X4 = [
+        [ 0/16,  8/16,  2/16, 10/16],
+        [12/16,  4/16, 14/16,  6/16],
+        [ 3/16, 11/16,  1/16,  9/16],
+        [15/16,  7/16, 13/16,  5/16]
+      ];
+
+      const defaults = {
+        text: 'shreeparth',
+        pitch: 4,
+        dotSize: 2,
+        tickHz: 60,
+        damping: 0.90,
+        strength: 1.0,
+        brushRadius: 1,
+        threshold: 0.05,
+        twinkleCount: 20,
+        ditherMode: 'bayer', // 'checker' | 'bayer'
+        hoverPulse: false,
+        letterBrightness: 148, // +20% over base 123 (#7b7b7b -> #949494)
+        letterLuminance: true,
+        glowRadius: 84,
+        bgPattern: 'topo', // 'topo' | 'radial' | 'diag' | 'uniform'
+        rainEnabled: true,
+        rainRate: 0.9,       // drops per second
+        rainStrength: 0.55,  // subtle water-drop impulse
+        paused: false
+      };
+
+      const state = Object.assign({}, defaults);
+
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const maskCanvas = document.createElement('canvas');
+      const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+
+      const hudTick = document.getElementById('hudTick');
+      const hudCell = document.getElementById('hudCell');
+      const hudEnergy = document.getElementById('hudEnergy');
+      const hudState = document.getElementById('hudState');
+
+      let width = 0;
+      let height = 0;
+      let cols = 0;
+      let rows = 0;
+      let dpr = 1;
+
+      // 2D damped wave equation state buffers
+      let prev = new Float32Array(0);
+      let curr = new Float32Array(0);
+      let next = new Float32Array(0);
+
+      // Static resting mask arrays
+      let textMask = new Uint8Array(0);
+      let textCells = [];
+      let bgLattice = [];
+      let twinkleCells = new Map();
+
+      // Pointer tracking (in grid coords for Bresenham continuous wakes)
+      const pointer = {
+        inside: false,
+        x: 0,
+        y: 0,
+        lastCol: -1,
+        lastRow: -1,
+        col: -1,
+        row: -1,
+        moved: false,
+        pulseTick: 0
+      };
+
+      // Automated wake sweep demo
+      const sweep = {
+        active: false,
+        t: 0,
+        duration: 32,
+        startX: 0,
+        endX: 0,
+        y: 0
+      };
+
+      let activeCells = 0;
+      let simTime = 0;
+      let rafId = null;
+      let lastTime = 0;
+      let accumulator = 0;
+
+      function idxOf(c, r) {
+        return r * cols + c;
+      }
+
+      function resizeAndRebuild() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth;
+        height = window.innerHeight;
+
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        rebuildGrid();
+        renderFrame();
+      }
+
+      function rebuildGrid() {
+        const pitch = state.pitch;
+        cols = Math.max(4, Math.floor(width / pitch));
+        rows = Math.max(4, Math.floor(height / pitch));
+        const total = cols * rows;
+
+        prev = new Float32Array(total);
+        curr = new Float32Array(total);
+        next = new Float32Array(total);
+
+        bgLattice = [];
+        for (let r = 0; r < rows; r += 4) {
+          for (let c = 0; c < cols; c += 4) {
+            bgLattice.push({ c, r });
+          }
+        }
+
+        // Rasterize text into maskCanvas at logical screen dimensions
+        maskCanvas.width = Math.max(1, Math.floor(width));
+        maskCanvas.height = Math.max(1, Math.floor(height));
+        maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+
+        const label = (state.text || 'shreeparth').trim() || 'shreeparth';
+        let fontSize = Math.min(height * 0.56, (width * 0.78) / Math.max(label.length * 0.62, 1));
+        fontSize = Math.max(48, Math.min(fontSize, 320));
+
+        maskCtx.fillStyle = '#ffffff';
+        maskCtx.textAlign = 'center';
+        maskCtx.textBaseline = 'middle';
+        maskCtx.font = `700 ${Math.round(fontSize)}px "Courier New", ui-monospace, Menlo, monospace`;
+
+        const measured = maskCtx.measureText(label).width;
+        const maxAllowed = width * 0.84;
+        if (measured > maxAllowed && measured > 0) {
+          fontSize = fontSize * (maxAllowed / measured);
+          maskCtx.font = `700 ${Math.round(fontSize)}px "Courier New", ui-monospace, Menlo, monospace`;
+        }
+
+        maskCtx.fillText(label, width / 2, height / 2);
+
+        const imgData = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height).data;
+        textMask = new Uint8Array(total);
+        textCells = [];
+
+        const half = Math.floor(pitch / 2);
+        for (let r = 0; r < rows; r++) {
+          const sy = Math.min(maskCanvas.height - 1, r * pitch + half);
+          for (let c = 0; c < cols; c++) {
+            const sx = Math.min(maskCanvas.width - 1, c * pitch + half);
+            const alpha = imgData[(sy * maskCanvas.width + sx) * 4 + 3];
+            if (alpha > 110) {
+              textMask[idxOf(c, r)] = 1;
+              if ((c + r) % 2 === 0) {
+                textCells.push({ c, r });
+              }
+            }
+          }
+        }
+
+        twinkleCells.clear();
+        pointer.lastCol = -1;
+        pointer.lastRow = -1;
+        updateHud();
+      }
+
+      function injectDisc(cc, rr, strength, radius) {
+        const r2 = radius * radius;
+        const minR = Math.max(1, rr - radius);
+        const maxR = Math.min(rows - 2, rr + radius);
+        const minC = Math.max(1, cc - radius);
+        const maxC = Math.min(cols - 2, cc + radius);
+
+        for (let r = minR; r <= maxR; r++) {
+          const dy = r - rr;
+          for (let c = minC; c <= maxC; c++) {
+            const dx = c - cc;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > r2) continue;
+            const falloff = 1 - Math.sqrt(d2) / (radius + 0.5);
+            const i = idxOf(c, r);
+            curr[i] = Math.max(-5, Math.min(5, curr[i] + strength * falloff));
+          }
+        }
+      }
+
+      // Bresenham line stamping so rapid pointer sweeps leave an unbroken Kelvin V-wake
+      function injectLine(c0, r0, c1, r1, strength, radius) {
+        let x0 = c0, y0 = r0;
+        const dx = Math.abs(c1 - x0);
+        const dy = Math.abs(r1 - y0);
+        const sx = x0 < c1 ? 1 : -1;
+        const sy = y0 < r1 ? 1 : -1;
+        let err = dx - dy;
+
+        let guard = 0;
+        while (guard++ < 256) {
+          injectDisc(x0, y0, strength, radius);
+          if (x0 === c1 && y0 === r1) break;
+          const e2 = err * 2;
+          if (e2 > -dy) { err -= dy; x0 += sx; }
+          if (e2 < dx) { err += dx; y0 += sy; }
+        }
+      }
+
+      function stepSimulation() {
+        const dtTick = 1 / Math.max(1, state.tickHz);
+        simTime += dtTick;
+
+        // Subtle ambient raindrops injected straight into the real 2D wave field
+        if (state.rainEnabled && cols > 8 && rows > 8) {
+          const dropProb = state.rainRate * dtTick;
+          if (Math.random() < dropProb) {
+            const rc = 4 + Math.floor(Math.random() * (cols - 8));
+            const rr = 4 + Math.floor(Math.random() * (rows - 8));
+            const vary = 0.65 + Math.random() * 0.7;
+            injectDisc(rc, rr, state.rainStrength * vary, 1);
+          }
+        }
+        // Automated wake sweep
+        if (sweep.active) {
+          const p = sweep.t / sweep.duration;
+          const nextX = sweep.startX + (sweep.endX - sweep.startX) * p;
+          const nextY = sweep.y + Math.sin(p * Math.PI * 1.8) * (height * 0.08);
+          const nc = Math.max(1, Math.min(cols - 2, Math.floor(nextX / state.pitch)));
+          const nr = Math.max(1, Math.min(rows - 2, Math.floor(nextY / state.pitch)));
+
+          if (sweep.t > 0 && pointer.lastCol >= 0) {
+            injectLine(pointer.lastCol, pointer.lastRow, nc, nr, state.strength * 0.72, state.brushRadius);
+          } else {
+            injectDisc(nc, nr, state.strength, state.brushRadius);
+          }
+          pointer.lastCol = nc;
+          pointer.lastRow = nr;
+          sweep.t++;
+          if (sweep.t > sweep.duration) {
+            sweep.active = false;
+            pointer.lastCol = -1;
+            pointer.lastRow = -1;
+          }
+        } else if (pointer.inside) {
+          if (pointer.moved && pointer.lastCol >= 0) {
+            injectLine(pointer.lastCol, pointer.lastRow, pointer.col, pointer.row, state.strength * 0.65, state.brushRadius);
+            pointer.lastCol = pointer.col;
+            pointer.lastRow = pointer.row;
+            pointer.moved = false;
+            pointer.pulseTick = 0;
+          } else if (state.hoverPulse) {
+            // Stationary hover emits periodic concentric rings like f444-f459 & f1214-f1230
+            pointer.pulseTick++;
+            if (pointer.pulseTick % 5 === 0) {
+              injectDisc(pointer.col, pointer.row, state.strength * 0.85, state.brushRadius);
+            }
+          }
+        }
+
+        // Isotropic 8-neighbor 2D damped wave equation (gives smooth circular rings!)
+        const damp = state.damping;
+        for (let r = 1; r < rows - 1; r++) {
+          const rowOff = r * cols;
+          const upOff = rowOff - cols;
+          const dnOff = rowOff + cols;
+          for (let c = 1; c < cols - 1; c++) {
+            const i = rowOff + c;
+            const lap =
+              (curr[i - 1] + curr[i + 1] + curr[upOff + c] + curr[dnOff + c]) * 0.4 +
+              (curr[upOff + c - 1] + curr[upOff + c + 1] + curr[dnOff + c - 1] + curr[dnOff + c + 1]) * 0.1;
+            next[i] = (lap - prev[i]) * damp;
+          }
+        }
+
+        // Zero boundary conditions
+        for (let c = 0; c < cols; c++) {
+          next[c] = 0;
+          next[(rows - 1) * cols + c] = 0;
+        }
+        for (let r = 0; r < rows; r++) {
+          next[r * cols] = 0;
+          next[r * cols + cols - 1] = 0;
+        }
+
+        // Rotate buffers without allocating
+        const tmp = prev;
+        prev = curr;
+        curr = next;
+        next = tmp;
+
+        // Ambient background twinkle toggling cleanly on/off on the 6px grid
+        for (const [k, ttl] of twinkleCells.entries()) {
+          if (ttl <= 1) twinkleCells.delete(k);
+          else twinkleCells.set(k, ttl - 1);
+        }
+        let attempts = 0;
+        while (twinkleCells.size < state.twinkleCount && attempts < state.twinkleCount * 2) {
+          attempts++;
+          const c = Math.floor(Math.random() * cols);
+          const r = Math.floor(Math.random() * rows);
+          const k = idxOf(c, r);
+          if (!twinkleCells.has(k) && textMask[k] === 0) {
+            twinkleCells.set(k, 2 + Math.floor(Math.random() * 8));
+          }
+        }
+      }
+
+      function renderFrame() {
+        const pitch = state.pitch;
+        const dot = Math.min(state.dotSize, pitch);
+        const offset = (pitch - dot) * 0.5;
+        const thresh = state.threshold;
+        const useBayer = state.ditherMode === 'bayer';
+
+        // Clear background (#0a0a0a)
+        ctx.fillStyle = BG_COLOR;
+        ctx.fillRect(0, 0, width, height);
+
+        // Pass 1a: Patterned background lattice
+        const cxMid = width * 0.5;
+        const cyMid = height * 0.5;
+        const maxDist = Math.hypot(cxMid, cyMid) || 1;
+        const pattern = state.bgPattern;
+
+        for (let i = 0; i < bgLattice.length; i++) {
+          const cell = bgLattice[i];
+          const px = cell.c * pitch;
+          const py = cell.r * pitch;
+
+          if (pattern === 'uniform') {
+            ctx.fillStyle = BASE_DOT_COLOR;
+            ctx.fillRect(px + offset, py + offset, dot, dot);
+            continue;
+          }
+
+          let alpha = 1;
+          if (pattern === 'topo') {
+            const nx = px * 0.0085;
+            const ny = py * 0.0085;
+            const waveA = Math.sin(nx * 1.9 + simTime * 0.45) * Math.cos(ny * 2.1 - simTime * 0.3);
+            const waveB = Math.sin((nx + ny) * 1.35 - simTime * 0.35);
+            const band = (waveA + waveB) * 0.5; // [-1, 1]
+            // Subtle contour lines + quiet pockets
+            const contour = 1 - Math.min(1, Math.abs(band - 0.15) * 2.2);
+            alpha = 0.22 + 0.78 * (0.35 * (band * 0.5 + 0.5) + 0.65 * contour);
+          } else if (pattern === 'radial') {
+            const d = Math.hypot(px - cxMid, (py - cyMid) * 1.25) / maxDist;
+            const ring = 0.5 + 0.5 * Math.sin(d * 18 - simTime * 0.9);
+            alpha = Math.max(0.14, Math.min(1, (1.08 - d * 0.92) * (0.55 + 0.45 * ring)));
+          } else if (pattern === 'diag') {
+            const phase = (px * 0.012 + py * 0.018) - simTime * 0.85;
+            const stripe = 0.5 + 0.5 * Math.sin(phase * 2.6);
+            alpha = 0.20 + 0.80 * Math.pow(stripe, 2.2);
+          }
+
+          const g = Math.round(10 + (123 - 10) * alpha);
+          ctx.fillStyle = `rgb(${g},${g},${g})`;
+          ctx.fillRect(px + offset, py + offset, dot, dot);
+        }
+
+        // Pass 1b: Ambient twinkle cells
+        ctx.fillStyle = BASE_DOT_COLOR;
+        for (const k of twinkleCells.keys()) {
+          const r = Math.floor(k / cols);
+          const c = k - r * cols;
+          ctx.fillRect(c * pitch + offset, r * pitch + offset, dot, dot);
+        }
+
+        // Pass 1c: Resting letter dots + smooth hover luminance glow
+        const lumOn = state.letterLuminance && pointer.inside;
+        const glowR = state.glowRadius;
+        const glowR2 = glowR * glowR;
+        const litTextDots = [];
+
+        const baseLum = state.letterBrightness;
+        ctx.fillStyle = `rgb(${baseLum},${baseLum},${baseLum})`;
+        for (let i = 0; i < textCells.length; i++) {
+          const cell = textCells[i];
+          const px = cell.c * pitch;
+          const py = cell.r * pitch;
+
+          if (lumOn) {
+            const dx = (px + pitch * 0.5) - pointer.x;
+            const dy = (py + pitch * 0.5) - pointer.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < glowR2) {
+              const t = 1 - Math.sqrt(d2) / glowR;
+              const boost = Math.pow(t, 1.35);
+              litTextDots.push({ x: px + offset, y: py + offset, boost });
+              continue;
+            }
+          }
+          ctx.fillRect(px + offset, py + offset, dot, dot);
+        }
+
+        if (litTextDots.length > 0) {
+          // Draw soft ambient halo pass behind peak-lit letter pixels
+          ctx.save();
+          ctx.shadowColor = 'rgba(255, 255, 255, 0.92)';
+          for (let i = 0; i < litTextDots.length; i++) {
+            const item = litTextDots[i];
+            const lum = Math.round(baseLum + (255 - baseLum) * item.boost);
+            ctx.fillStyle = `rgb(${lum},${lum},${lum})`;
+            ctx.shadowBlur = item.boost > 0.25 ? (4 + item.boost * 12) : 0;
+            ctx.fillRect(item.x, item.y, dot, dot);
+          }
+          ctx.restore();
+        }
+
+        // Pass 2: Ordered-dithered wave layer (exact 5x5 squares in #ededed or #7b7b7b)
+        let litCount = 0;
+
+        ctx.fillStyle = WHITE_DOT_COLOR;
+        for (let r = 1; r < rows - 1; r++) {
+          const rowOff = r * cols;
+          const y = r * pitch + offset;
+          for (let c = 1; c < cols - 1; c++) {
+            const amp = Math.abs(curr[rowOff + c]);
+            if (amp <= thresh) continue;
+
+            // Map amplitude above threshold into [0, 1] fill density
+            const norm = Math.min(1, (amp - thresh) / (thresh * 3.0 + 0.15));
+            const bayerVal = useBayer ? BAYER_4X4[r & 3][c & 3] : CHECKER_2X2[r & 1][c & 1];
+
+            // High crest fills 100% solid white; mid band hits exact checkerboard/Bayer dither
+            if (norm > bayerVal) {
+              ctx.fillRect(c * pitch + offset, y, dot, dot);
+              litCount++;
+            }
+          }
+        }
+
+        activeCells = litCount;
+        updateHud();
+      }
+
+      function loop(now) {
+        if (!lastTime) lastTime = now;
+        const dt = Math.min(now - lastTime, 120);
+        lastTime = now;
+
+        const stepMs = 1000 / Math.max(1, state.tickHz);
+        if (!state.paused) {
+          accumulator += dt;
+          let stepped = false;
+          while (accumulator >= stepMs) {
+            stepSimulation();
+            accumulator -= stepMs;
+            stepped = true;
+          }
+          if (stepped) renderFrame();
+        }
+
+        rafId = requestAnimationFrame(loop);
+      }
+
+      function updateHud() {
+        hudTick.textContent = `${state.tickHz} Hz`;
+        hudCell.textContent = `${state.pitch}px / ${state.dotSize}px`;
+        hudEnergy.textContent = `${activeCells}`;
+        hudState.textContent = state.paused ? 'PAUSED' : 'RUN';
+      }
+
+      function triggerCenterPulse() {
+        const cc = Math.floor(cols * 0.43);
+        const rr = Math.floor(rows * 0.5);
+        injectDisc(cc, rr, state.strength * 2.1, Math.max(2, state.brushRadius + 1));
+        renderFrame();
+      }
+
+      function startWakeSweep() {
+        sweep.active = true;
+        sweep.t = 0;
+        sweep.startX = width * 0.85;
+        sweep.endX = width * 0.15;
+        sweep.y = height * 0.5;
+        pointer.lastCol = -1;
+        pointer.lastRow = -1;
+        if (state.paused) {
+          state.paused = false;
+          btnPause.textContent = 'Pause';
+        }
+        updateHud();
+      }
+
+      // Pointer events
+      const stage = document.getElementById('stage');
+      function updatePointerFromEvent(e) {
+        const rect = canvas.getBoundingClientRect();
+        const nx = e.clientX - rect.left;
+        const ny = e.clientY - rect.top;
+        const nc = Math.max(1, Math.min(cols - 2, Math.floor(nx / state.pitch)));
+        const nr = Math.max(1, Math.min(rows - 2, Math.floor(ny / state.pitch)));
+
+        if (!pointer.inside) {
+          pointer.inside = true;
+          pointer.lastCol = nc;
+          pointer.lastRow = nr;
+        }
+        pointer.x = nx;
+        pointer.y = ny;
+        if (nc !== pointer.col || nr !== pointer.row) {
+          pointer.col = nc;
+          pointer.row = nr;
+          pointer.moved = true;
+        }
+      }
+
+      stage.addEventListener('pointermove', updatePointerFromEvent);
+      stage.addEventListener('pointerdown', function (e) {
+        updatePointerFromEvent(e);
+        injectDisc(pointer.col, pointer.row, state.strength * 2.0, state.brushRadius + 1);
+        renderFrame();
+      });
+      stage.addEventListener('pointerleave', function () {
+        pointer.inside = false;
+        pointer.moved = false;
+        pointer.lastCol = -1;
+        pointer.lastRow = -1;
+        renderFrame();
+      });
+
+      // Controls wiring
+      const controlsPanel = document.getElementById('controls');
+      const togglePanel = document.getElementById('togglePanel');
+      togglePanel.addEventListener('click', function () {
+        controlsPanel.classList.toggle('hidden');
+      });
+
+      const textInput = document.getElementById('textInput');
+      const pitchInput = document.getElementById('pitchInput');
+      const dotInput = document.getElementById('dotInput');
+      const hzInput = document.getElementById('hzInput');
+      const dampInput = document.getElementById('dampInput');
+      const strengthInput = document.getElementById('strengthInput');
+      const brushInput = document.getElementById('brushInput');
+      const threshInput = document.getElementById('threshInput');
+      const twinkleInput = document.getElementById('twinkleInput');
+
+      const pitchVal = document.getElementById('pitchVal');
+      const dotVal = document.getElementById('dotVal');
+      const hzVal = document.getElementById('hzVal');
+      const dampVal = document.getElementById('dampVal');
+      const strengthVal = document.getElementById('strengthVal');
+      const brushVal = document.getElementById('brushVal');
+      const threshVal = document.getElementById('threshVal');
+      const twinkleVal = document.getElementById('twinkleVal');
+
+      const ditherChecker = document.getElementById('ditherChecker');
+      const ditherBayer = document.getElementById('ditherBayer');
+      const hoverOn = document.getElementById('hoverOn');
+      const hoverOff = document.getElementById('hoverOff');
+      const lumOnBtn = document.getElementById('lumOn');
+      const lumOffBtn = document.getElementById('lumOff');
+      const letterBrightInput = document.getElementById('letterBrightInput');
+      const letterBrightVal = document.getElementById('letterBrightVal');
+      const glowInput = document.getElementById('glowInput');
+      const glowVal = document.getElementById('glowVal');
+      const bgTopo = document.getElementById('bgTopo');
+      const bgRadial = document.getElementById('bgRadial');
+      const bgDiag = document.getElementById('bgDiag');
+      const bgUniform = document.getElementById('bgUniform');
+      const rainOnBtn = document.getElementById('rainOn');
+      const rainOffBtn = document.getElementById('rainOff');
+      const rainRateInput = document.getElementById('rainRateInput');
+      const rainRateVal = document.getElementById('rainRateVal');
+      const rainStrInput = document.getElementById('rainStrInput');
+      const rainStrVal = document.getElementById('rainStrVal');
+
+      const btnPulse = document.getElementById('btnPulse');
+      const btnSweep = document.getElementById('btnSweep');
+      const btnPause = document.getElementById('btnPause');
+      const btnStep = document.getElementById('btnStep');
+      const btnClear = document.getElementById('btnClear');
+      const btnReset = document.getElementById('btnReset');
+
+      textInput.addEventListener('input', function () {
+        state.text = textInput.value;
+        rebuildGrid();
+        renderFrame();
+      });
+
+      pitchInput.addEventListener('input', function () {
+        state.pitch = Number(pitchInput.value);
+        if (state.dotSize > state.pitch) {
+          state.dotSize = state.pitch;
+          dotInput.value = String(state.dotSize);
+          dotVal.textContent = `${state.dotSize}px`;
+        }
+        pitchVal.textContent = `${state.pitch}px`;
+        rebuildGrid();
+        renderFrame();
+      });
+
+      dotInput.addEventListener('input', function () {
+        state.dotSize = Number(dotInput.value);
+        dotVal.textContent = `${state.dotSize}px`;
+        updateHud();
+        renderFrame();
+      });
+
+      hzInput.addEventListener('input', function () {
+        state.tickHz = Number(hzInput.value);
+        hzVal.textContent = `${state.tickHz} Hz`;
+        updateHud();
+      });
+
+      dampInput.addEventListener('input', function () {
+        state.damping = Number(dampInput.value);
+        dampVal.textContent = state.damping.toFixed(2);
+      });
+
+      strengthInput.addEventListener('input', function () {
+        state.strength = Number(strengthInput.value);
+        strengthVal.textContent = state.strength.toFixed(2);
+      });
+
+      brushInput.addEventListener('input', function () {
+        state.brushRadius = Number(brushInput.value);
+        brushVal.textContent = `${state.brushRadius}`;
+      });
+
+      threshInput.addEventListener('input', function () {
+        state.threshold = Number(threshInput.value);
+        threshVal.textContent = state.threshold.toFixed(2);
+        renderFrame();
+      });
+
+      twinkleInput.addEventListener('input', function () {
+        state.twinkleCount = Number(twinkleInput.value);
+        twinkleVal.textContent = `${state.twinkleCount}`;
+      });
+
+      function setDitherMode(mode) {
+        state.ditherMode = mode;
+        ditherChecker.classList.toggle('active', mode === 'checker');
+        ditherBayer.classList.toggle('active', mode === 'bayer');
+        renderFrame();
+      }
+      ditherChecker.addEventListener('click', function () { setDitherMode('checker'); });
+      ditherBayer.addEventListener('click', function () { setDitherMode('bayer'); });
+
+      function setHoverPulse(enabled) {
+        state.hoverPulse = enabled;
+        hoverOn.classList.toggle('active', enabled);
+        hoverOff.classList.toggle('active', !enabled);
+      }
+      hoverOn.addEventListener('click', function () { setHoverPulse(true); });
+      hoverOff.addEventListener('click', function () { setHoverPulse(false); });
+
+      function setLetterLum(enabled) {
+        state.letterLuminance = enabled;
+        lumOnBtn.classList.toggle('active', enabled);
+        lumOffBtn.classList.toggle('active', !enabled);
+        renderFrame();
+      }
+      lumOnBtn.addEventListener('click', function () { setLetterLum(true); });
+      lumOffBtn.addEventListener('click', function () { setLetterLum(false); });
+
+      letterBrightInput.addEventListener('input', function () {
+        state.letterBrightness = Number(letterBrightInput.value);
+        letterBrightVal.textContent = `${state.letterBrightness}`;
+        renderFrame();
+      });
+
+      glowInput.addEventListener('input', function () {
+        state.glowRadius = Number(glowInput.value);
+        glowVal.textContent = `${state.glowRadius}px`;
+        renderFrame();
+      });
+
+      function setBgPattern(mode) {
+        state.bgPattern = mode;
+        bgTopo.classList.toggle('active', mode === 'topo');
+        bgRadial.classList.toggle('active', mode === 'radial');
+        bgDiag.classList.toggle('active', mode === 'diag');
+        bgUniform.classList.toggle('active', mode === 'uniform');
+        renderFrame();
+      }
+      bgTopo.addEventListener('click', function () { setBgPattern('topo'); });
+      bgRadial.addEventListener('click', function () { setBgPattern('radial'); });
+      bgDiag.addEventListener('click', function () { setBgPattern('diag'); });
+      bgUniform.addEventListener('click', function () { setBgPattern('uniform'); });
+
+      function setRainEnabled(enabled) {
+        state.rainEnabled = enabled;
+        rainOnBtn.classList.toggle('active', enabled);
+        rainOffBtn.classList.toggle('active', !enabled);
+      }
+      rainOnBtn.addEventListener('click', function () { setRainEnabled(true); });
+      rainOffBtn.addEventListener('click', function () { setRainEnabled(false); });
+
+      rainRateInput.addEventListener('input', function () {
+        state.rainRate = Number(rainRateInput.value);
+        rainRateVal.textContent = `${state.rainRate.toFixed(1)} /s`;
+      });
+
+      rainStrInput.addEventListener('input', function () {
+        state.rainStrength = Number(rainStrInput.value);
+        rainStrVal.textContent = state.rainStrength.toFixed(2);
+      });
+
+      btnPulse.addEventListener('click', triggerCenterPulse);
+      btnSweep.addEventListener('click', startWakeSweep);
+
+      btnPause.addEventListener('click', function () {
+        state.paused = !state.paused;
+        btnPause.textContent = state.paused ? 'Resume' : 'Pause';
+        updateHud();
+      });
+
+      btnStep.addEventListener('click', function () {
+        state.paused = true;
+        btnPause.textContent = 'Resume';
+        stepSimulation();
+        renderFrame();
+      });
+
+      btnClear.addEventListener('click', function () {
+        prev.fill(0);
+        curr.fill(0);
+        next.fill(0);
+        sweep.active = false;
+        renderFrame();
+      });
+
+      btnReset.addEventListener('click', function () {
+        Object.assign(state, defaults);
+        textInput.value = state.text;
+        pitchInput.value = String(state.pitch);
+        dotInput.value = String(state.dotSize);
+        hzInput.value = String(state.tickHz);
+        dampInput.value = String(state.damping);
+        strengthInput.value = String(state.strength);
+        brushInput.value = String(state.brushRadius);
+        threshInput.value = String(state.threshold);
+        twinkleInput.value = String(state.twinkleCount);
+
+        pitchVal.textContent = `${state.pitch}px`;
+        dotVal.textContent = `${state.dotSize}px`;
+        hzVal.textContent = `${state.tickHz} Hz`;
+        dampVal.textContent = state.damping.toFixed(2);
+        strengthVal.textContent = state.strength.toFixed(2);
+        brushVal.textContent = `${state.brushRadius}`;
+        threshVal.textContent = state.threshold.toFixed(2);
+        twinkleVal.textContent = `${state.twinkleCount}`;
+
+        letterBrightInput.value = String(state.letterBrightness);
+        letterBrightVal.textContent = `${state.letterBrightness}`;
+        glowInput.value = String(state.glowRadius);
+        glowVal.textContent = `${state.glowRadius}px`;
+        setDitherMode(state.ditherMode);
+        setHoverPulse(state.hoverPulse);
+        setLetterLum(state.letterLuminance);
+        setBgPattern(state.bgPattern);
+        setRainEnabled(state.rainEnabled);
+        rainRateInput.value = String(state.rainRate);
+        rainRateVal.textContent = `${state.rainRate.toFixed(1)} /s`;
+        rainStrInput.value = String(state.rainStrength);
+        rainStrVal.textContent = state.rainStrength.toFixed(2);
+        btnPause.textContent = 'Pause';
+        rebuildGrid();
+        renderFrame();
+      });
+
+      window.addEventListener('resize', resizeAndRebuild);
+
+      window.addEventListener('load', function () {
+        resizeAndRebuild();
+        triggerCenterPulse();
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(loop);
+      });
+    })();
+  </script>
+</body>
+</html>
