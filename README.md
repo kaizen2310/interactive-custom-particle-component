@@ -8,6 +8,10 @@ An interactive, full-screen text particle simulation built with vanilla HTML, CS
 
 The project is dependency-free and contained in a single HTML file. It can be opened directly in a browser or deployed as a static website.
 
+## Preview
+
+![Interactive 2D wave particle text demo with the control panel open](assets/interactive-particle-preview.png)
+
 ## Table of Contents
 
 - [Live Preview](#live-preview)
